@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Church Expense Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* ── Reset & base ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f4f4f8; color: #1a1a2e; min-height: 100vh; }
+
+/* ── Layout ──────────────────────────────────────────────── */
+.app { max-width: 740px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+.app-header { display: flex; align-items: center; gap: 12px; margin-bottom: 2rem; }
+.app-header h1 { font-size: 22px; font-weight: 600; }
+.app-header p  { font-size: 13px; color: #888; margin-top: 2px; }
+
+/* ── Tabs ────────────────────────────────────────────────── */
+.tabs { display: flex; background: #fff; border: 1px solid #e0e0e8; border-radius: 10px; overflow: hidden; margin-bottom: 1.5rem; }
+.tab  { flex: 1; padding: 10px; font-size: 13px; font-weight: 500; text-align: center; cursor: pointer; background: transparent; border: none; color: #888; font-family: inherit; transition: all .15s; }
+.tab.active { background: #4a4a8a; color: #fff; }
+.tab:hover:not(.active) { background: #f0f0f8; color: #4a4a8a; }
+
+/* ── Cards ───────────────────────────────────────────────── */
+.card { background: #fff; border: 1px solid #e8e8f0; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; }
+.card-title { font-size: 14px; font-weight: 600; color: #4a4a8a; margin-bottom: 1rem; display: flex; align-items: center; gap: 8px; }
+
+/* ── Upload zone ─────────────────────────────────────────── */
+.upload-zone { border: 2px dashed #c0c0d8; border-radius: 10px; padding: 2rem; text-align: center; cursor: pointer; transition: all .2s; background: #fafafe; }
+.upload-zone:hover, .upload-zone.dragover { border-color: #4a4a8a; background: #f0f0f8; }
+.upload-zone .icon { font-size: 36px; margin-bottom: 8px; }
+.upload-zone p    { font-size: 14px; color: #555; }
+.upload-zone span { font-size: 12px; color: #aaa; display: block; margin-top: 4px; }
+.preview-img { width: 100%; max-height: 180px; object-fit: contain; border-radius: 8px; border: 1px solid #eee; margin-top: 1rem; display: none; }
+
+/* ── Form ────────────────────────────────────────────────── */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-grid .full { grid-column: 1 / -1; }
+.form-group { display: flex; flex-direction: column; gap: 5px; }
+label { font-size: 12px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: .03em; }
+input, select, textarea {
+  width: 100%; padding: 9px 12px; font-size: 14px;
+  border: 1px solid #ddd; border-radius: 8px;
+  background: #fff; color: #1a1a2e; font-family: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: #4a4a8a;
+  box-shadow: 0 0 0 3px rgba(74,74,138,.12);
+}
+textarea { resize: vertical; min-height: 64px; }
+.required { color: #e05555; }
+
+/* ── Buttons ─────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 18px; font-size: 13px; font-weight: 500;
+  border: 1px solid #ddd; border-radius: 8px;
+  cursor: pointer; background: #fff; color: #1a1a2e;
+  font-family: inherit; transition: all .15s;
+}
+.btn:hover   { background: #f5f5f5; }
+.btn:active  { transform: scale(.98); }
+.btn-primary { background: #4a4a8a; color: #fff; border-color: #4a4a8a; }
+.btn-primary:hover { background: #3a3a7a; }
+.btn-danger  { color: #c0392b; border-color: #f0c0bc; }
+.btn-danger:hover  { background: #fdf0ef; }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-group { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 1rem; }
+
+/* ── Analyzing banner ────────────────────────────────────── */
+.analyzing { display: none; align-items: center; gap: 10px; padding: 12px 16px; background: #eef0fb; border-radius: 8px; font-size: 13px; color: #4a4a8a; margin-top: 1rem; }
+.analyzing.show { display: flex; }
+.spinner { width: 16px; height: 16px; border: 2px solid #c0c0e8; border-top-color: #4a4a8a; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Table ───────────────────────────────────────────────── */
+.table-wrap { overflow-x: auto; border: 1px solid #eee; border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { padding: 9px 12px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: #888; background: #fafafe; border-bottom: 1px solid #eee; }
+td { padding: 10px 12px; border-bottom: 1px solid #f0f0f4; vertical-align: middle; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #fafafe; }
+
+/* ── Badges ──────────────────────────────────────────────── */
+.badge { display: inline-block; padding: 3px 9px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.badge-food      { background: #e1f5ee; color: #0f6e56; }
+.badge-transport { background: #e6f1fb; color: #185fa5; }
+.badge-supplies  { background: #faeeda; color: #854f0b; }
+.badge-other     { background: #f1efe8; color: #5f5e5a; }
+
+/* ── Summary bar ─────────────────────────────────────────── */
+.summary { display: flex; justify-content: space-between; align-items: center; background: #f0f0f8; border-radius: 8px; padding: 12px 16px; margin-top: 12px; }
+.summary .label  { font-size: 13px; color: #666; }
+.summary .amount { font-size: 22px; font-weight: 600; color: #4a4a8a; }
+
+/* ── Status message ──────────────────────────────────────── */
+.status { display: none; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-top: 12px; }
+.status.show { display: block; }
+.status.success { background: #e6f8f0; color: #1a7a4a; border: 1px solid #a0e0c0; }
+.status.error   { background: #fdf0ef; color: #c0392b; border: 1px solid #f0c0bc; }
+
+/* ── Email draft ─────────────────────────────────────────── */
+.email-draft { background: #fafafe; border: 1px solid #e8e8f0; border-radius: 8px; padding: 1rem; font-size: 13px; line-height: 1.8; white-space: pre-wrap; font-family: inherit; }
+
+/* ── Empty state ─────────────────────────────────────────── */
+.empty { text-align: center; padding: 3rem 1rem; color: #bbb; }
+.empty .big { font-size: 36px; display: block; margin-bottom: 8px; }
+
+/* ── Divider ─────────────────────────────────────────────── */
+hr { border: none; border-top: 1px solid #eee; margin: 1.5rem 0; }
+
+/* ── Backend selector ────────────────────────────────────── */
+.backend-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff8e8; border: 1px solid #f0d898; border-radius: 8px; font-size: 12px; margin-bottom: 1rem; flex-wrap: wrap; }
+.backend-bar label { font-weight: 600; color: #7a6010; text-transform: none; letter-spacing: 0; }
+.backend-bar input { width: auto; flex: 1; min-width: 200px; padding: 5px 10px; font-size: 12px; }
+.backend-bar select { width: auto; padding: 5px 10px; font-size: 12px; }
+
+/* ── Responsive ──────────────────────────────────────────── */
+@media (max-width: 500px) {
+  .form-grid { grid-template-columns: 1fr; }
+  .form-grid .full { grid-column: 1; }
+  .tabs .tab { font-size: 11px; padding: 8px 4px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <div class="app-header">
+    <div>
+      <h1>⛪ Church Expense Tracker</h1>
+      <p>Upload receipts · Organise claims · Export to Excel · Send by email</p>
+    </div>
+  </div>
+
+  <!-- Backend config bar -->
+  <div class="backend-bar">
+    <label>Backend:</label>
+    <select id="backend-type" onchange="updateBackendHint()">
+      <option value="gas">Google Apps Script</option>
+      <option value="node">Node.js (localhost)</option>
+    </select>
+    <input type="text" id="backend-url" placeholder="Paste your Web App URL here" style="flex:2">
+    <button class="btn btn-sm" onclick="saveBackendUrl()">Save</button>
+    <span id="backend-hint" style="color:#aaa;font-size:11px"></span>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('input')">📷 Add Receipt</button>
+    <button class="tab" onclick="switchTab('list')">📋 Items <span id="count-badge"></span></button>
+    <button class="tab" onclick="switchTab('history')">🗂 History</button>
+    <button class="tab" onclick="switchTab('export')">📤 Export & Send</button>
+  </div>
+
+  <!-- ═══════════ TAB: ADD RECEIPT ═══════════ -->
+  <div id="tab-input">
+
+    <div class="card">
+      <div class="card-title">📸 Upload Receipt Photo</div>
+      <div class="upload-zone" id="dropzone"
+        onclick="document.getElementById('img-input').click()"
+        ondragover="event.preventDefault();this.classList.add('dragover')"
+        ondragleave="this.classList.remove('dragover')"
+        ondrop="handleDrop(event)">
+        <div class="icon">📎</div>
+        <p>Click or drag a receipt photo here</p>
+        <span>JPG, PNG, HEIC — AI will read the amount, date &amp; merchant automatically</span>
+        <input type="file" id="img-input" accept="image/*" style="display:none" onchange="handleImageUpload(event)">
+      </div>
+      <img id="preview-img" class="preview-img" alt="Receipt preview">
+      <div class="analyzing" id="analyzing-msg">
+        <div class="spinner"></div>
+        Analysing receipt with AI...
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">✏️ Receipt Details</div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Date <span class="required">*</span></label>
+          <input type="date" id="f-date">
+        </div>
+        <div class="form-group">
+          <label>Amount (AUD) <span class="required">*</span></label>
+          <input type="number" id="f-amount" placeholder="e.g. 42.50" min="0" step="0.01">
+        </div>
+        <div class="form-group full">
+          <label>Description <span class="required">*</span></label>
+          <input type="text" id="f-desc" placeholder="e.g. Youth group dinner at Sushi Hub">
+        </div>
+        <div class="form-group">
+          <label>Category</label>
+          <select id="f-cat">
+            <option value="Food & Drinks">🍱 Food & Drinks</option>
+            <option value="Transport">🚌 Transport</option>
+            <option value="Supplies">📦 Supplies</option>
+            <option value="Other">📋 Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Paid by</label>
+          <input type="text" id="f-person" placeholder="Name">
+        </div>
+        <div class="form-group full">
+          <label>Notes / Memo</label>
+          <textarea id="f-memo" placeholder="e.g. Includes GST $3.86 · 8 attendees"></textarea>
+        </div>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-primary" onclick="addItem()">+ Add Item</button>
+        <button class="btn" onclick="clearForm()">✕ Clear</button>
+      </div>
+      <div class="status" id="add-status"></div>
+    </div>
+
+  </div>
+
+  <!-- ═══════════ TAB: ITEMS ═══════════ -->
+  <div id="tab-list" class="hidden">
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+        <div class="card-title" style="margin:0">Current Claim Items</div>
+        <span id="period-label" style="font-size:12px;color:#aaa"></span>
+      </div>
+
+      <div id="list-empty" class="empty">
+        <span class="big">🧾</span>
+        No items yet — add receipts in the Add Receipt tab
+      </div>
+
+      <div id="list-content" style="display:none">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th>Paid by</th>
+                <th style="text-align:right">Amount</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="item-tbody"></tbody>
+          </table>
+        </div>
+        <div class="summary">
+          <span class="label">Total</span>
+          <span class="amount" id="total-amount">$0.00 AUD</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ═══════════ TAB: HISTORY ═══════════ -->
+  <div id="tab-history" class="hidden">
+    <div class="card">
+      <div class="card-title">🗂 Past Submissions</div>
+      <p style="font-size:13px;color:#888;margin-bottom:1rem">Load previous expense claims saved to Google Sheets.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="text" id="history-submission-id" placeholder="Submission ID (e.g. EXP-1234567)" style="flex:1;min-width:200px">
+        <button class="btn btn-primary" onclick="loadHistory()">Load</button>
+        <button class="btn" onclick="loadHistory(true)">Load Latest 50</button>
+      </div>
+      <div class="status" id="history-status"></div>
+      <div id="history-content" style="margin-top:1rem;display:none">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Submitted</th>
+                <th>Claim Title</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th style="text-align:right">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════ TAB: EXPORT & SEND ═══════════ -->
+  <div id="tab-export" class="hidden">
+
+    <div class="card">
+      <div class="card-title">📋 Claim Details</div>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label>Claim Title</label>
+          <input type="text" id="e-title" placeholder="e.g. June 2025 Youth Ministry Expenses">
+        </div>
+        <div class="form-group full">
+          <label>Department / Submitted by</label>
+          <input type="text" id="e-dept" placeholder="e.g. Youth Ministry / John Smith">
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📊 Excel Export</div>
+      <p style="font-size:13px;color:#888;margin-bottom:1rem">Download a formatted .xlsx spreadsheet of all current items.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="downloadExcelLocal()">⬇ Download Excel (local)</button>
+        <button class="btn" onclick="downloadExcelBackend()">☁ Generate via Backend</button>
+      </div>
+      <div class="status" id="excel-status"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">📧 Save to Sheets + Send Email</div>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label>Recipient email <span class="required">*</span></label>
+          <input type="email" id="e-to" placeholder="finance@church.org.au">
+        </div>
+        <div class="form-group">
+          <label>Recipient name</label>
+          <input type="text" id="e-to-name" placeholder="e.g. Finance Team">
+        </div>
+        <div class="form-group">
+          <label>Your name</label>
+          <input type="text" id="e-from" placeholder="e.g. John Smith">
+        </div>
+      </div>
+      <div class="btn-group">
+        <button class="btn btn-primary" onclick="submitAndSend()">✉ Save & Send Email</button>
+      </div>
+      <div class="status" id="send-status"></div>
+    </div>
+
+    <hr>
+
+    <div class="card">
+      <div class="card-title">✉ Email Draft Preview</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <button class="btn btn-sm" onclick="generateEmailDraft()">Generate Draft</button>
+        <button class="btn btn-sm" onclick="copyEmail()">📋 Copy</button>
+      </div>
+      <div class="email-draft" id="email-text">Click "Generate Draft" to preview the email.</div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════════
+let items = [];
+
+// ── Backend config ────────────────────────────────────────────
+let backendUrl  = localStorage.getItem('expenseBackendUrl')  || '';
+let backendType = localStorage.getItem('expenseBackendType') || 'gas';
+
+window.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('backend-url').value    = backendUrl;
+  document.getElementById('backend-type').value   = backendType;
+  document.getElementById('f-date').value         = todayISO();
+  updateBackendHint();
+});
+
+function todayISO() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function saveBackendUrl() {
+  backendUrl  = document.getElementById('backend-url').value.trim();
+  backendType = document.getElementById('backend-type').value;
+  localStorage.setItem('expenseBackendUrl',  backendUrl);
+  localStorage.setItem('expenseBackendType', backendType);
+  showStatus('backend-hint', '✓ Saved', false, true);
+}
+
+function updateBackendHint() {
+  const type = document.getElementById('backend-type').value;
+  const hint = document.getElementById('backend-hint');
+  hint.textContent = type === 'gas'
+    ? 'Paste the GAS Web App URL (Deploy → Web app → Copy URL)'
+    : 'e.g. http://localhost:3000';
+}
+
+// ── API call helper ───────────────────────────────────────────
+async function apiCall(action, body = {}) {
+  if (!backendUrl) throw new Error('No backend URL set — please enter your URL above and click Save.');
+
+  let url, options;
+
+  if (backendType === 'gas') {
+    if (action === 'getItems') {
+      const params = new URLSearchParams({ action, ...body });
+      url = backendUrl + '?' + params;
+      options = { method: 'GET' };
+    } else {
+      url = backendUrl;
+      options = {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...body }),
+      };
+    }
+  } else {
+    // Node.js
+    const actionMap = {
+      analyseReceipt: 'POST /api/analyse-receipt',
+      saveItems:      'POST /api/save-items',
+      getItems:       'GET  /api/get-items',
+      generateExcel:  'POST /api/generate-excel',
+      sendEmail:      'POST /api/send-email',
+    };
+    const [method, path] = actionMap[action].split(' ');
+    if (method === 'GET') {
+      const params = new URLSearchParams(body);
+      url     = backendUrl + path + '?' + params;
+      options = { method: 'GET' };
+    } else {
+      url     = backendUrl + path;
+      options = { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    }
+  }
+
+  const res = await fetch(url, options);
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || 'Unknown server error');
+  return data;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  TAB SWITCHING
+// ══════════════════════════════════════════════════════════════
+function switchTab(t) {
+  ['input', 'list', 'history', 'export'].forEach(id => {
+    const el = document.getElementById('tab-' + id);
+    if (id === t) el.classList.remove('hidden'); else el.classList.add('hidden');
+  });
+  document.querySelectorAll('.tab').forEach((el, i) => {
+    el.classList.toggle('active', ['input','list','history','export'][i] === t);
+  });
+  if (t === 'list') renderList();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  RECEIPT UPLOAD & AI ANALYSIS
+// ══════════════════════════════════════════════════════════════
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropzone').classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) processImage(file);
+}
+
+function handleImageUpload(e) {
+  const file = e.target.files[0];
+  if (file) processImage(file);
+}
+
+function processImage(file) {
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    const base64    = ev.target.result.split(',')[1];
+    const mediaType = file.type || 'image/jpeg';
+
+    // Show preview
+    const preview = document.getElementById('preview-img');
+    preview.src = ev.target.result;
+    preview.style.display = 'block';
+
+    // Show spinner
+    document.getElementById('analyzing-msg').classList.add('show');
+
+    try {
+      const result = await apiCall('analyseReceipt', { imageBase64: base64, mediaType });
+      const d = result.data;
+
+      if (d.date)        document.getElementById('f-date').value   = d.date;
+      if (d.amount)      document.getElementById('f-amount').value = d.amount;
+      if (d.description) document.getElementById('f-desc').value   = d.description;
+      if (d.category)    document.getElementById('f-cat').value    = d.category;
+      if (d.memo)        document.getElementById('f-memo').value   = d.memo;
+    } catch (err) {
+      // Backend unavailable — fill date at minimum, let user enter rest
+      document.getElementById('f-date').value = todayISO();
+      showStatus('add-status', '⚠ AI analysis unavailable (' + err.message + '). Please fill in details manually.', true);
+    }
+
+    document.getElementById('analyzing-msg').classList.remove('show');
+  };
+  reader.readAsDataURL(file);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  ADD / CLEAR ITEM
+// ══════════════════════════════════════════════════════════════
+function addItem() {
+  const date   = document.getElementById('f-date').value;
+  const amount = parseFloat(document.getElementById('f-amount').value) || 0;
+  const desc   = document.getElementById('f-desc').value.trim();
+  const cat    = document.getElementById('f-cat').value;
+  const person = document.getElementById('f-person').value.trim();
+  const memo   = document.getElementById('f-memo').value.trim();
+
+  if (!date || !desc || !amount) {
+    showStatus('add-status', 'Date, description and amount are required.', true);
+    return;
+  }
+
+  items.push({ id: Date.now(), date, amount, desc, cat, person, memo });
+  document.getElementById('count-badge').textContent = '(' + items.length + ')';
+  clearForm();
+  showStatus('add-status', '✓ Item added! (' + items.length + ' total)', false);
+}
+
+function clearForm() {
+  document.getElementById('f-date').value   = todayISO();
+  document.getElementById('f-amount').value = '';
+  document.getElementById('f-desc').value   = '';
+  document.getElementById('f-cat').value    = 'Food & Drinks';
+  document.getElementById('f-person').value = '';
+  document.getElementById('f-memo').value   = '';
+  document.getElementById('preview-img').style.display = 'none';
+  document.getElementById('img-input').value = '';
+}
+
+// ══════════════════════════════════════════════════════════════
+//  RENDER LIST
+// ══════════════════════════════════════════════════════════════
+const catBadge = {
+  'Food & Drinks': 'badge-food',
+  'Transport':     'badge-transport',
+  'Supplies':      'badge-supplies',
+  'Other':         'badge-other',
+};
+
+function renderList() {
+  const empty   = document.getElementById('list-empty');
+  const content = document.getElementById('list-content');
+
+  if (items.length === 0) {
+    empty.style.display   = 'block';
+    content.style.display = 'none';
+    document.getElementById('period-label').textContent = '';
+    return;
+  }
+
+  empty.style.display   = 'none';
+  content.style.display = 'block';
+
+  const sorted = [...items].sort((a, b) => a.date.localeCompare(b.date));
+  const dates  = sorted.map(i => i.date);
+  document.getElementById('period-label').textContent =
+    dates[0] === dates[dates.length-1] ? dates[0] : dates[0] + ' → ' + dates[dates.length-1];
+
+  document.getElementById('item-tbody').innerHTML = sorted.map(item => `
+    <tr>
+      <td style="color:#888;white-space:nowrap">${item.date}</td>
+      <td>
+        <div style="font-weight:500">${item.desc}</div>
+        ${item.memo ? `<div style="font-size:11px;color:#bbb;margin-top:2px">${item.memo}</div>` : ''}
+      </td>
+      <td><span class="badge ${catBadge[item.cat] || 'badge-other'}">${item.cat}</span></td>
+      <td style="color:#888">${item.person || '—'}</td>
+      <td style="text-align:right;font-weight:500">$${Number(item.amount).toFixed(2)}</td>
+      <td><button class="btn btn-sm btn-danger" onclick="deleteItem(${item.id})">🗑</button></td>
+    </tr>
+  `).join('');
+
+  const total = items.reduce((s, i) => s + Number(i.amount), 0);
+  document.getElementById('total-amount').textContent = '$' + total.toFixed(2) + ' AUD';
+}
+
+function deleteItem(id) {
+  if (!confirm('Remove this item?')) return;
+  items = items.filter(i => i.id !== id);
+  document.getElementById('count-badge').textContent = items.length ? '(' + items.length + ')' : '';
+  renderList();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  HISTORY (load from Sheets)
+// ══════════════════════════════════════════════════════════════
+async function loadHistory(latest) {
+  const sid = latest ? '' : document.getElementById('history-submission-id').value.trim();
+  showStatus('history-status', 'Loading...', false);
+  try {
+    const result = await apiCall('getItems', sid ? { submissionId: sid } : { limit: '50' });
+    const rows   = result.items || [];
+
+    document.getElementById('history-content').style.display = rows.length ? 'block' : 'none';
+    document.getElementById('history-tbody').innerHTML = rows.map(r => `
+      <tr>
+        <td style="color:#888;font-size:12px;white-space:nowrap">${String(r['Submitted At'] || '').slice(0,10)}</td>
+        <td style="color:#888">${r['Claim Title'] || '—'}</td>
+        <td>${r['Description'] || ''}</td>
+        <td><span class="badge ${catBadge[r['Category']] || 'badge-other'}">${r['Category'] || ''}</span></td>
+        <td style="text-align:right;font-weight:500">$${Number(r['Amount (AUD)'] || 0).toFixed(2)}</td>
+      </tr>
+    `).join('');
+
+    showStatus('history-status', '✓ Loaded ' + rows.length + ' row(s)', false);
+  } catch (err) {
+    showStatus('history-status', '✗ ' + err.message, true);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  EXCEL — local (no backend needed)
+// ══════════════════════════════════════════════════════════════
+function downloadExcelLocal() {
+  if (!items.length) { showStatus('excel-status', 'No items to export.', true); return; }
+
+  const title  = document.getElementById('e-title').value || 'Church Expense Claim';
+  const dept   = document.getElementById('e-dept').value  || '';
+  const sorted = [...items].sort((a,b) => a.date.localeCompare(b.date));
+  const total  = items.reduce((s,i) => s + Number(i.amount), 0);
+
+  const wsData = [
+    [title],
+    ...(dept ? [[dept]] : []),
+    ['Generated: ' + new Date().toLocaleDateString('en-AU', { dateStyle: 'long' })],
+    [],
+    ['Date', 'Description', 'Category', 'Paid by', 'Amount (AUD)', 'Notes'],
+    ...sorted.map(i => [i.date, i.desc, i.cat, i.person || '', Number(i.amount), i.memo || '']),
+    [],
+    ['', '', '', 'Total (AUD)', total, '']
+  ];
+
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  ws['!cols'] = [{wch:12},{wch:30},{wch:16},{wch:12},{wch:14},{wch:26}];
+  XLSX.utils.book_append_sheet(wb, ws, 'Expense Claim');
+  XLSX.writeFile(wb, title + '.xlsx');
+  showStatus('excel-status', '✓ Downloaded!', false);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  EXCEL — via backend (GAS or Node)
+// ══════════════════════════════════════════════════════════════
+async function downloadExcelBackend() {
+  if (!items.length) { showStatus('excel-status', 'No items to export.', true); return; }
+  showStatus('excel-status', 'Generating...', false);
+  try {
+    const title = document.getElementById('e-title').value || 'Church Expense Claim';
+    const dept  = document.getElementById('e-dept').value  || '';
+    const result = await apiCall('generateExcel', { items, title, dept });
+
+    if (backendType === 'node') {
+      // Node returns the file directly — open download URL
+      window.open(result.downloadUrl || backendUrl + '/api/generate-excel', '_blank');
+    } else {
+      // GAS returns a Drive download link
+      window.open(result.downloadUrl, '_blank');
+    }
+    showStatus('excel-status', '✓ Excel file ready!', false);
+  } catch (err) {
+    showStatus('excel-status', '✗ ' + err.message, true);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  SUBMIT & SEND (save to Sheets + generate Excel + send email)
+// ══════════════════════════════════════════════════════════════
+async function submitAndSend() {
+  if (!items.length) { showStatus('send-status', 'No items to submit.', true); return; }
+
+  const to       = document.getElementById('e-to').value.trim();
+  const toName   = document.getElementById('e-to-name').value.trim();
+  const fromName = document.getElementById('e-from').value.trim();
+  const title    = document.getElementById('e-title').value || 'Church Expense Claim';
+  const dept     = document.getElementById('e-dept').value  || '';
+
+  if (!to) { showStatus('send-status', 'Recipient email is required.', true); return; }
+
+  showStatus('send-status', '1/3 Saving to Google Sheets...', false);
+
+  try {
+    // Step 1 — save to Sheets
+    const saved = await apiCall('saveItems', { items, title, submittedBy: fromName || dept });
+    showStatus('send-status', '2/3 Generating Excel file...', false);
+
+    // Step 2 — generate Excel
+    let downloadUrl = '';
+    try {
+      const excel = await apiCall('generateExcel', { items, title, dept });
+      downloadUrl = excel.downloadUrl || '';
+    } catch (_) { /* non-fatal — email will still send without attachment link */ }
+
+    showStatus('send-status', '3/3 Sending email...', false);
+
+    // Step 3 — send email
+    await apiCall('sendEmail', { to, toName, fromName, title, items, downloadUrl });
+
+    showStatus('send-status', `✓ Done! Submission ID: ${saved.submissionId}. Email sent to ${to}.`, false);
+  } catch (err) {
+    showStatus('send-status', '✗ ' + err.message, true);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  EMAIL DRAFT (local preview, no backend)
+// ══════════════════════════════════════════════════════════════
+function generateEmailDraft() {
+  if (!items.length) {
+    document.getElementById('email-text').textContent = 'No items added yet.';
+    return;
+  }
+
+  const to       = document.getElementById('e-to-name').value || 'Finance Team';
+  const fromName = document.getElementById('e-from').value    || '';
+  const title    = document.getElementById('e-title').value   || 'Expense Claim';
+  const total    = items.reduce((s, i) => s + Number(i.amount), 0);
+  const sorted   = [...items].sort((a, b) => a.date.localeCompare(b.date));
+
+  const lines = sorted
+    .map(i => `  • ${i.date}  |  ${i.desc}  |  ${i.cat}  |  $${Number(i.amount).toFixed(2)} AUD${i.memo ? '  ('+i.memo+')' : ''}`)
+    .join('\n');
+
+  const draft = `Dear ${to},
+
+${fromName ? fromName + ' has' : 'I have'} submitted the following expense claim for your review.
+
+Title: ${title}
+
+EXPENSE ITEMS
+${lines}
+
+TOTAL:  $${total.toFixed(2)} AUD
+
+An Excel spreadsheet is attached for your records.
+Please review and approve at your earliest convenience.
+Feel free to reply with any questions.
+
+Kind regards,
+${fromName || 'Church Expense Tracker'}`;
+
+  document.getElementById('email-text').textContent = draft;
+}
+
+function copyEmail() {
+  navigator.clipboard.writeText(document.getElementById('email-text').textContent)
+    .then(() => alert('Copied to clipboard!'));
+}
+
+// ══════════════════════════════════════════════════════════════
+//  HELPERS
+// ══════════════════════════════════════════════════════════════
+function showStatus(id, msg, isError, isInline) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = msg;
+  el.className   = 'status show ' + (isError ? 'error' : 'success');
+  if (!isInline) setTimeout(() => el.classList.remove('show'), 5000);
+}
+
+// hidden helper class for tabs
+document.head.insertAdjacentHTML('beforeend', '<style>.hidden{display:none!important}</style>');
+</script>
+</body>
+</html>
